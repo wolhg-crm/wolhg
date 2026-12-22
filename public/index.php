@@ -658,12 +658,41 @@ function person_page(array $user): void
     echo '</section>';
 
     echo '<section class="grid two person-care-section"><article class="panel"><h2>Общение</h2>';
+    $latestContact = $contacts[0] ?? null;
+    $followupLabel = person_care_followup_status_label(
+        $person,
+        isset($latestContact['contact_date']) ? (string) $latestContact['contact_date'] : null,
+        isset($latestContact['next_contact_at']) ? (string) $latestContact['next_contact_at'] : null
+    );
+    if ($followupLabel !== null) {
+        echo '<p class="muted person-care-followup-status">' . e($followupLabel) . '</p>';
+    }
     if ($canEdit) {
         echo '<form method="post" action="' . e(app_path('/contact-add')) . '" class="stack">' . csrf_field() . '<input type="hidden" name="person_id" value="' . $id . '"><label>Тип контакта<select name="type"><option value="call">Звонок</option><option value="telegram">Telegram</option><option value="meeting">Встреча</option><option value="note">Заметка</option><option value="visit">Визит</option></select></label><label>Итог<input name="summary" required placeholder="Созвонились, договорились..."></label><label>Причина отсутствия<input name="absence_reason"></label><label>Следующий контакт<input name="next_contact_at" type="date"></label><button class="primary">Записать контакт</button></form>';
+        if (people_care_followup_ready()) {
+            $paused = (int) ($person['care_followup_paused'] ?? 0) === 1;
+            echo '<form method="post" action="' . e(app_path('/person-care-pause')) . '" class="stack person-care-pause-form">' . csrf_field() . '<input type="hidden" name="person_id" value="' . $id . '">';
+            echo '<label class="checkbox-row"><input type="checkbox" name="care_followup_paused" value="1"' . ($paused ? ' checked' : '') . '> Пауза / долгосрочное сопровождение</label>';
+            echo '<label>Пауза до<input name="care_followup_paused_until" type="date" value="' . e((string) ($person['care_followup_paused_until'] ?? '')) . '"></label>';
+            echo '<p class="muted">Пока пауза включена, задача «Связаться» и напоминание радара не создаются. Цвет точки по-прежнему зависит от посещаемости.</p>';
+            echo '<button class="ghost">Сохранить паузу</button></form>';
+        }
     }
     echo '<div class="person-care-history"><h3>История общения</h3>';
     foreach ($contacts as $contact) {
-        echo '<div class="timeline"><strong>' . e($contact['contact_date']) . ' · ' . e($contact['user_name'] ?: '') . '</strong><p>' . e($contact['summary']) . '</p></div>';
+        echo '<div class="timeline"><strong>' . e($contact['contact_date']) . ' · ' . e($contact['user_name'] ?: '') . ' · ' . e(contact_log_type_label((string) ($contact['type'] ?? ''))) . '</strong>';
+        echo '<p>' . e($contact['summary']) . '</p>';
+        $meta = [];
+        if (trim((string) ($contact['absence_reason'] ?? '')) !== '') {
+            $meta[] = 'Причина отсутствия: ' . (string) $contact['absence_reason'];
+        }
+        if (trim((string) ($contact['next_contact_at'] ?? '')) !== '') {
+            $meta[] = 'Следующий контакт: ' . (string) $contact['next_contact_at'];
+        }
+        if ($meta !== []) {
+            echo '<p class="muted">' . e(implode(' · ', $meta)) . '</p>';
+        }
+        echo '</div>';
     }
     if (!$contacts) {
         echo '<p class="muted">Истории общения пока нет.</p>';
@@ -1432,12 +1461,41 @@ if ($method === 'POST' && $path === '/meeting-save') {
 if ($method === 'POST' && $path === '/contact-add') {
     verify_csrf();
     if (!can_edit_group_data($user)) ajax_redirect("/");
-    $person = scoped_person($user, (int) $_POST['person_id']);
-    if (!$person) ajax_redirect('/care', 'Карточка не найдена или недоступна');
-    $stmt = db()->prepare('INSERT INTO contact_logs (person_id, user_id, contact_date, type, summary, absence_reason, next_contact_at) VALUES (?, ?, CURDATE(), ?, ?, ?, ?)');
-    $stmt->execute([(int) $person['id'], $user['id'], $_POST['type'], trim((string) $_POST['summary']), trim((string) $_POST['absence_reason']) ?: null, $_POST['next_contact_at'] ?: null]);
-    audit('contact_add', 'person', (int) $person['id']);
-    ajax_redirect("/person?id=" . (int) $person['id'], "Контакт записан");
+    $personId = (int) $_POST['person_id'];
+    try {
+        record_person_contact(
+            $user,
+            $personId,
+            (string) ($_POST['type'] ?? ''),
+            (string) ($_POST['summary'] ?? ''),
+            isset($_POST['absence_reason']) ? (string) $_POST['absence_reason'] : null,
+            isset($_POST['next_contact_at']) ? (string) $_POST['next_contact_at'] : null
+        );
+    } catch (Throwable $e) {
+        $message = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
+            ? $e->getMessage()
+            : 'Не удалось записать контакт';
+        ajax_redirect('/person?id=' . $personId, $message);
+    }
+    ajax_redirect("/person?id=" . $personId, "Контакт записан");
+}
+if ($method === 'POST' && $path === '/person-care-pause') {
+    verify_csrf();
+    $personId = (int) ($_POST['person_id'] ?? 0);
+    try {
+        save_person_care_followup_pause(
+            $user,
+            $personId,
+            isset($_POST['care_followup_paused']),
+            isset($_POST['care_followup_paused_until']) ? (string) $_POST['care_followup_paused_until'] : null
+        );
+    } catch (Throwable $e) {
+        $message = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
+            ? $e->getMessage()
+            : 'Не удалось сохранить паузу';
+        ajax_redirect('/person?id=' . $personId, $message);
+    }
+    ajax_redirect('/person?id=' . $personId, 'Пауза сопровождения сохранена');
 }
 if ($method === 'POST' && $path === '/prayer-add') {
     verify_csrf();

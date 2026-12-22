@@ -414,3 +414,280 @@ function care_public_person_row(array $person, array $user): array
 
     return $out;
 }
+
+function people_care_followup_ready(): bool
+{
+    static $ready = null;
+    if ($ready !== null) {
+        return $ready;
+    }
+    $ready = function_exists('db_column_exists')
+        && db_column_exists('people', 'care_followup_paused')
+        && db_column_exists('people', 'care_followup_paused_until');
+
+    return $ready;
+}
+
+/**
+ * @return array<string, string>
+ */
+function contact_log_type_labels(): array
+{
+    return [
+        'call' => 'Звонок',
+        'telegram' => 'Telegram',
+        'meeting' => 'Встреча',
+        'note' => 'Заметка',
+        'visit' => 'Визит',
+    ];
+}
+
+function contact_log_type_label(?string $type): string
+{
+    $labels = contact_log_type_labels();
+    $key = (string) $type;
+
+    return $labels[$key] ?? $key;
+}
+
+/**
+ * Close open absence tasks after a pastoral contact is recorded.
+ */
+function complete_open_absence_tasks_for_person(int $personId): void
+{
+    db()->prepare(
+        'UPDATE tasks
+         SET status = "done", completed_at = NOW()
+         WHERE person_id = ? AND type = "absence" AND status = "open"'
+    )->execute([$personId]);
+}
+
+/**
+ * Cancel leftover open absence tasks for one assignee.
+ */
+function cancel_open_absence_tasks_for_assignee(int $personId, int $assignedTo): void
+{
+    db()->prepare(
+        'UPDATE tasks
+         SET status = "cancelled"
+         WHERE person_id = ? AND assigned_to = ? AND type = "absence" AND status = "open"'
+    )->execute([$personId, $assignedTo]);
+}
+
+/**
+ * Keep at most one open absence task. A done task for today blocks recreation
+ * after «Готово» without a logged contact.
+ *
+ * @param array<string, mixed>|null $gapTask
+ */
+function sync_absence_leader_task(?array $gapTask, int $personId, int $groupId, int $assignedTo, string $today): void
+{
+    if ($gapTask === null) {
+        cancel_open_absence_tasks_for_assignee($personId, $assignedTo);
+        return;
+    }
+
+    $doneToday = fetch_one(
+        'SELECT id FROM tasks
+         WHERE person_id <=> ? AND assigned_to <=> ? AND type = "absence"
+           AND due_date = ? AND status = "done"
+         LIMIT 1',
+        [$personId, $assignedTo, $today]
+    );
+    $open = fetch_all(
+        'SELECT id, due_date FROM tasks
+         WHERE person_id = ? AND assigned_to = ? AND type = "absence" AND status = "open"
+         ORDER BY id DESC',
+        [$personId, $assignedTo]
+    );
+
+    if ($doneToday) {
+        foreach ($open as $row) {
+            db()->prepare('UPDATE tasks SET status = "cancelled" WHERE id = ? AND status = "open"')
+                ->execute([(int) $row['id']]);
+        }
+        return;
+    }
+
+    if ($open !== []) {
+        $keepId = (int) $open[0]['id'];
+        foreach ($open as $row) {
+            if ((string) $row['due_date'] === $today) {
+                $keepId = (int) $row['id'];
+                break;
+            }
+        }
+        foreach ($open as $row) {
+            if ((int) $row['id'] === $keepId) {
+                continue;
+            }
+            db()->prepare('UPDATE tasks SET status = "cancelled" WHERE id = ? AND status = "open"')
+                ->execute([(int) $row['id']]);
+        }
+        db()->prepare(
+            'UPDATE tasks SET title = ?, due_date = ?, group_id = ? WHERE id = ? AND status = "open"'
+        )->execute([
+            (string) $gapTask['title'],
+            $today,
+            $groupId,
+            $keepId,
+        ]);
+        return;
+    }
+
+    db()->prepare(
+        'INSERT IGNORE INTO tasks (person_id, group_id, assigned_to, title, due_date, type, status)
+         VALUES (?, ?, ?, ?, ?, "absence", "open")'
+    )->execute([
+        $personId,
+        $groupId,
+        $assignedTo,
+        (string) $gapTask['title'],
+        $today,
+    ]);
+}
+
+/**
+ * Record a pastoral contact and close open absence tasks for that person.
+ *
+ * @return array{id: int, person_id: int}
+ */
+function record_person_contact(
+    array $user,
+    int $personId,
+    string $type,
+    string $summary,
+    ?string $absenceReason = null,
+    ?string $nextContactAt = null,
+    bool $requireEditPermission = true
+): array {
+    if ($requireEditPermission && !can_edit_group_data($user)) {
+        throw new RuntimeException('Недостаточно прав для записи контакта');
+    }
+    $person = scoped_person($user, $personId);
+    if (!$person) {
+        throw new InvalidArgumentException('Карточка не найдена или недоступна');
+    }
+    $actorId = isset($user['provider'], $user['user_id'])
+        ? (int) $user['user_id']
+        : (int) ($user['id'] ?? 0);
+
+    $type = trim($type);
+    if (!isset(contact_log_type_labels()[$type])) {
+        throw new InvalidArgumentException('Некорректный тип контакта');
+    }
+    $summary = trim($summary);
+    if ($summary === '') {
+        throw new InvalidArgumentException('Укажите итог контакта');
+    }
+    $summary = mb_substr($summary, 0, 255);
+    $absenceReason = trim((string) $absenceReason);
+    $absenceReason = $absenceReason !== '' ? mb_substr($absenceReason, 0, 190) : null;
+
+    $nextRaw = trim((string) $nextContactAt);
+    $next = null;
+    if ($nextRaw !== '') {
+        $next = ChurchCare\normalize_care_calendar_date($nextRaw);
+        if ($next === null) {
+            throw new InvalidArgumentException('Следующий контакт: дата в формате ГГГГ-ММ-ДД');
+        }
+    }
+
+    db()->prepare(
+        'INSERT INTO contact_logs (person_id, user_id, contact_date, type, summary, absence_reason, next_contact_at)
+         VALUES (?, ?, CURDATE(), ?, ?, ?, ?)'
+    )->execute([
+        (int) $person['id'],
+        $actorId > 0 ? $actorId : null,
+        $type,
+        $summary,
+        $absenceReason,
+        $next,
+    ]);
+    $id = (int) db()->lastInsertId();
+    complete_open_absence_tasks_for_person((int) $person['id']);
+    audit('contact_add', 'person', (int) $person['id'], ['contact_id' => $id]);
+
+    return ['id' => $id, 'person_id' => (int) $person['id']];
+}
+
+/**
+ * Save pause / long-term accompaniment flags on a person card.
+ */
+function save_person_care_followup_pause(array $user, int $personId, bool $paused, ?string $pausedUntil): void
+{
+    if (!can_edit_group_data($user)) {
+        throw new RuntimeException('Недостаточно прав для изменения карточки');
+    }
+    if (!people_care_followup_ready()) {
+        throw new RuntimeException('Пауза сопровождения ещё не доступна: примените миграции');
+    }
+    $person = scoped_person($user, $personId);
+    if (!$person) {
+        throw new InvalidArgumentException('Карточка не найдена или недоступна');
+    }
+
+    $untilRaw = trim((string) $pausedUntil);
+    $until = null;
+    if ($paused && $untilRaw !== '') {
+        $until = ChurchCare\normalize_care_calendar_date($untilRaw);
+        if ($until === null) {
+            throw new InvalidArgumentException('Дата окончания паузы: формат ГГГГ-ММ-ДД');
+        }
+    }
+    if (!$paused) {
+        $until = null;
+    }
+
+    $old = [
+        'care_followup_paused' => (string) ((int) ($person['care_followup_paused'] ?? 0)),
+        'care_followup_paused_until' => (string) ($person['care_followup_paused_until'] ?? ''),
+    ];
+    $new = [
+        'care_followup_paused' => $paused ? '1' : '0',
+        'care_followup_paused_until' => (string) ($until ?? ''),
+    ];
+
+    db()->prepare(
+        'UPDATE people SET care_followup_paused = ?, care_followup_paused_until = ? WHERE id = ?'
+    )->execute([(int) $new['care_followup_paused'], $until, (int) $person['id']]);
+
+    if (function_exists('log_person_changes')) {
+        log_person_changes((int) $person['id'], (int) $user['id'], $old, $new);
+    }
+    if ($paused) {
+        db()->prepare(
+            'UPDATE tasks SET status = "cancelled" WHERE person_id = ? AND type = "absence" AND status = "open"'
+        )->execute([(int) $person['id']]);
+    }
+    audit('person_care_pause', 'person', (int) $person['id'], [
+        'paused' => $paused ? 1 : 0,
+        'until' => $until,
+    ]);
+}
+
+/**
+ * Human-readable follow-up deferral for the person card.
+ *
+ * @param array<string, mixed> $person
+ */
+function person_care_followup_status_label(array $person, ?string $lastLoggedContact, ?string $nextContactAt, string $today = 'today'): ?string
+{
+    $paused = (int) ($person['care_followup_paused'] ?? 0) === 1;
+    $until = isset($person['care_followup_paused_until']) ? (string) $person['care_followup_paused_until'] : null;
+    if (ChurchCare\care_followup_pause_is_active($paused, $until, $today)) {
+        $untilNorm = ChurchCare\normalize_care_calendar_date($until);
+        return $untilNorm !== null
+            ? 'Пауза сопровождения до ' . $untilNorm
+            : 'Пауза / долгосрочное сопровождение';
+    }
+    if (!ChurchCare\care_followup_is_deferred($lastLoggedContact, $nextContactAt, $paused, $until, $today)) {
+        return null;
+    }
+    $next = ChurchCare\normalize_care_calendar_date($nextContactAt);
+    if ($next !== null) {
+        return 'Следующий контакт ' . $next . ': задача «Связаться» отложена';
+    }
+
+    return 'Контакт записан: задача «Связаться» отложена на 30 дней';
+}

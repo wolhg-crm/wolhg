@@ -854,19 +854,44 @@ function ensure_automations(array $user): void
     }
 
     [$personSql, $params] = accessible_person_sql($user);
+    $meetingJoin = function_exists('person_group_memberships_ready') && person_group_memberships_ready()
+        ? "LEFT JOIN meetings m ON (
+                m.group_id = p.group_id
+                OR EXISTS (
+                    SELECT 1 FROM person_group_memberships pgm_m
+                    WHERE pgm_m.person_id = p.id AND pgm_m.group_id = m.group_id
+                )
+           )"
+        : 'LEFT JOIN meetings m ON m.group_id = p.group_id';
+    $pauseSelect = function_exists('people_care_followup_ready') && people_care_followup_ready()
+        ? 'p.care_followup_paused, p.care_followup_paused_until,'
+        : '0 AS care_followup_paused, NULL AS care_followup_paused_until,';
+    $pauseGroup = function_exists('people_care_followup_ready') && people_care_followup_ready()
+        ? ', p.care_followup_paused, p.care_followup_paused_until'
+        : '';
     $people = fetch_all(
         "SELECT p.id, p.group_id, p.full_name, p.first_visit_date, g.leader_person_id,
+                $pauseSelect
                 MAX(CASE WHEN a.status IN ('present','new') THEN m.meeting_date END) AS last_attendance,
                 MAX(cl.contact_date) AS last_contact,
+                cl_latest.contact_date AS last_logged_contact,
+                cl_latest.next_contact_at,
                 leader.user_id AS leader_user_id
          FROM people p
          JOIN home_groups g ON g.id = p.group_id
-         LEFT JOIN meetings m ON m.group_id = p.group_id
+         $meetingJoin
          LEFT JOIN attendance a ON a.meeting_id = m.id AND a.person_id = p.id
          LEFT JOIN contact_logs cl ON cl.person_id = p.id
+         LEFT JOIN contact_logs cl_latest ON cl_latest.id = (
+             SELECT clx.id FROM contact_logs clx
+             WHERE clx.person_id = p.id
+             ORDER BY clx.contact_date DESC, clx.id DESC
+             LIMIT 1
+         )
          LEFT JOIN people leader ON leader.id = g.leader_person_id
          WHERE $personSql
-         GROUP BY p.id, p.group_id, p.full_name, p.first_visit_date, g.leader_person_id, leader.user_id",
+         GROUP BY p.id, p.group_id, p.full_name, p.first_visit_date, g.leader_person_id,
+                  cl_latest.contact_date, cl_latest.next_contact_at, leader.user_id $pauseGroup",
         $params
     );
 
@@ -911,6 +936,11 @@ function ensure_automations(array $user): void
             isset($person['last_contact']) ? (string) $person['last_contact'] : null,
             $firstVisit
         );
+        $lastLoggedContact = trim((string) ($person['last_logged_contact'] ?? '')) ?: null;
+        $nextContactAt = trim((string) ($person['next_contact_at'] ?? '')) ?: null;
+        $followupPaused = (int) ($person['care_followup_paused'] ?? 0) === 1;
+        $followupPausedUntil = trim((string) ($person['care_followup_paused_until'] ?? '')) ?: null;
+        $todayDate = $today->format('Y-m-d');
         $gapTask = ChurchCare\care_gap_task(
             $lastAttendance,
             $lastContact,
@@ -918,9 +948,15 @@ function ensure_automations(array $user): void
             $groupId,
             $assignedTo,
             $fullName,
-            $today->format('Y-m-d')
+            $todayDate,
+            $lastLoggedContact,
+            $nextContactAt,
+            $followupPaused,
+            $followupPausedUntil
         );
-        if ($gapTask !== null) {
+        if (function_exists('sync_absence_leader_task')) {
+            sync_absence_leader_task($gapTask, $personId, $groupId, $assignedTo, $todayDate);
+        } elseif ($gapTask !== null) {
             $createTask(
                 (int) $gapTask['person_id'],
                 (int) $gapTask['group_id'],
@@ -930,7 +966,14 @@ function ensure_automations(array $user): void
                 (string) $gapTask['type']
             );
         }
-        if (ChurchCare\needs_radar_notification($lastAttendance, $today->format('Y-m-d'))) {
+        $followupDeferred = ChurchCare\care_followup_is_deferred(
+            $lastLoggedContact,
+            $nextContactAt,
+            $followupPaused,
+            $followupPausedUntil,
+            $todayDate
+        );
+        if (!$followupDeferred && ChurchCare\needs_radar_notification($lastAttendance, $todayDate)) {
             $personUrl = '/person?id=' . $personId;
             $exists = fetch_one('SELECT id FROM notification_events WHERE user_id = ? AND url = ? AND created_at > NOW() - INTERVAL 7 DAY LIMIT 1', [$assignedTo, $personUrl]);
             if (!$exists) {

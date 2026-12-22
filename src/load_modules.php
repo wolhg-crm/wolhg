@@ -123,6 +123,12 @@ function application_modules(): array
             'meeting_save_attendance_for_user',
             'care_strip_sensitive_person_fields',
             'care_public_person_row',
+            'people_care_followup_ready',
+            'record_person_contact',
+            'save_person_care_followup_pause',
+            'sync_absence_leader_task',
+            'person_care_followup_status_label',
+            'contact_log_type_label',
         ],
         'McpApiKeys.php' => [
             'mcp_api_key_scopes',

@@ -895,7 +895,7 @@ function crm_logical_root_segments(): array
         'person-account-invite', 'person-field-update',
         'group-create', 'group-update', 'group-delete',
         'meeting-create', 'meeting-save', 'meeting-report-save',
-        'contact-add', 'prayer-add', 'prayer-update',
+        'contact-add', 'person-care-pause', 'prayer-add', 'prayer-update',
         'miracle-add', 'miracle-archive', 'miracle-from-prayer',
         'task-done', 'church-settings-save', 'church-page-save', 'church-page-image-upload', 'profile-update', 'password-change',
         'notification-settings', 'user-update', 'user-access-update',

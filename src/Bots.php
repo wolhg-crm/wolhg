@@ -806,8 +806,11 @@ function bot_handle_action(array $account, string $payload, string $text): ?arra
         $type === 'meeting' => 'Из чата: назначена встреча',
         default => 'Из чата: лидер написал',
     };
-    db()->prepare('INSERT INTO contact_logs (person_id, user_id, contact_date, type, summary) VALUES (?, ?, CURDATE(), ?, ?)')
-        ->execute([(int) $person['id'], (int) $account['user_id'], $type, $summary]);
+    try {
+        record_person_contact($account, (int) $person['id'], $type, $summary, null, null, false);
+    } catch (Throwable $e) {
+        return ['handled_as' => 'action_failed', 'reply' => 'Не удалось записать контакт. Откройте карточку в CRM.'];
+    }
     if (str_contains($action, 'pastor') || str_contains($action, 'пастор')) {
         queue_regional_help_notice((int) $person['group_id'], 'Группа просит помощи пастора', 'Лидер отметил, что нужна помощь пастора. Детали доступны в CRM.', '/person?id=' . (int) $person['id']);
     }

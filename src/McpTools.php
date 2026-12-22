@@ -762,23 +762,15 @@ function mcp_tool_add_contact(array $user, array $arguments): array
         throw new InvalidArgumentException('type и summary обязательны');
     }
     $next = !empty($arguments['next_contact_at']) ? (string) $arguments['next_contact_at'] : null;
-    if ($next !== null && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $next)) {
-        throw new InvalidArgumentException('next_contact_at: YYYY-MM-DD');
-    }
-    db()->prepare(
-        'INSERT INTO contact_logs (person_id, user_id, contact_date, type, summary, absence_reason, next_contact_at)
-         VALUES (?, ?, CURDATE(), ?, ?, ?, ?)'
-    )->execute([
+    $saved = record_person_contact(
+        $user,
         (int) $person['id'],
-        (int) $user['id'],
         $type,
         $summary,
         trim((string) ($arguments['absence_reason'] ?? '')) ?: null,
-        $next,
-    ]);
-    $id = (int) db()->lastInsertId();
-    audit('contact_add', 'person', (int) $person['id'], ['source' => 'mcp', 'contact_id' => $id]);
-    return ['id' => $id, 'person_id' => (int) $person['id']];
+        $next
+    );
+    return ['id' => $saved['id'], 'person_id' => (int) $person['id']];
 }
 
 /**
