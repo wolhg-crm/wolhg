@@ -29,6 +29,7 @@ return [
             'public/_once_migrate_church.php',
             'public/uploads/knowledge/photo.jpg',
             'public/uploads/church/photo.jpg',
+            'storage/person-photos/1/2/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg',
             '.deploy-revision',
         ] as $path) {
             $test->assertFalse(deploy_is_deployable_path($path), 'should exclude ' . $path);
@@ -56,6 +57,10 @@ return [
             'public/uploads/knowledge/.gitkeep',
             'public/uploads/church/.htaccess',
             'public/uploads/church/.gitkeep',
+            'storage/.htaccess',
+            'storage/person-photos/.htaccess',
+            'storage/person-photos/.gitkeep',
+            'src/PersonPhoto.php',
             'preza/index.html',
             'public/assets/fonts/montserrat-400.woff2',
         ] as $path) {

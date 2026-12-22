@@ -23,7 +23,7 @@ return [
         $publicHtaccess = file_get_contents(__DIR__ . '/../../public/.htaccess');
 
         $test->assertStringContains("require __DIR__ . '/public/index.php';", $rootIndex);
-        foreach (['config', 'src', 'database', 'bin', 'tests', 'vendor', 'docs', 'scripts'] as $directory) {
+        foreach (['config', 'src', 'database', 'bin', 'tests', 'vendor', 'docs', 'scripts', 'storage'] as $directory) {
             $test->assertStringContains($directory, $rootHtaccess);
         }
         $test->assertStringContains('public/$1', $rootHtaccess);
@@ -49,7 +49,7 @@ return [
         $test->assertStringContains('"php": "8.5.0"', $composer);
         $test->assertStringContains('"php": ">=8.5"', $lock);
         $test->assertStringContains('FROM php:8.5-apache', $dockerfile);
-        $test->assertStringContains('docker-php-ext-install curl mbstring pdo_mysql', $dockerfile);
+        $test->assertStringContains('docker-php-ext-install curl mbstring pdo_mysql gd exif', $dockerfile);
     },
     'application configuration is file based' => function (TestCase $test): void {
         $config = file_get_contents(__DIR__ . '/../../config/app.php');
@@ -118,6 +118,26 @@ return [
         $test->assertStringContains('047_person_care_followup_pause.sql', $verify);
         $test->assertStringContains('care_followup_paused = 0', $features);
         $test->assertStringContains('care_followup_paused_until = NULL', $features);
+    },
+    'person photos are private pastoral files with migration 048' => function (TestCase $test): void {
+        $schema = (string) file_get_contents(__DIR__ . '/../../database/init/001_schema.sql');
+        $migration = (string) file_get_contents(__DIR__ . '/../../database/migrations/048_person_photo.sql');
+        $verify = (string) file_get_contents(__DIR__ . '/../../bin/verify-schema.php');
+        $index = (string) file_get_contents(__DIR__ . '/../../public/index.php');
+        $modules = (string) file_get_contents(__DIR__ . '/../../src/load_modules.php');
+        $htaccess = (string) file_get_contents(__DIR__ . '/../../storage/person-photos/.htaccess');
+        $rootHtaccess = (string) file_get_contents(__DIR__ . '/../../.htaccess');
+
+        $test->assertStringContains('photo_path VARCHAR(255) NULL', $schema);
+        $test->assertStringContains('ADD COLUMN photo_path VARCHAR(255) NULL AFTER telegram', $migration);
+        $test->assertFileExists(__DIR__ . '/../../database/migrations/048_person_photo.sql');
+        $test->assertStringContains('048_person_photo.sql', $verify);
+        $test->assertStringContains("'PersonPhoto.php'", $modules);
+        $test->assertStringContains('/person-photo', $index);
+        $test->assertStringContains('person_photo_handle_post', $index);
+        $test->assertStringContains('Require all denied', $htaccess);
+        $test->assertStringContains('storage', $rootHtaccess);
+        $test->assertFileExists(__DIR__ . '/../../storage/person-photos/.gitkeep');
     },
 
     'mvp completion tables and routes are present' => function (TestCase $test): void {

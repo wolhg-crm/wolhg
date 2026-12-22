@@ -68,7 +68,7 @@ return [
         $test->assertStringContains(".person-hero-name", $css);
         $test->assertStringContains(".checkbox-row", $css);
         $test->assertStringContains('width: 20px', $css);
-        $test->assertStringContains('church-care-v25', file_get_contents(__DIR__ . "/../../public/service-worker.js"));
+        $test->assertStringContains('church-care-v26', file_get_contents(__DIR__ . "/../../public/service-worker.js"));
         $js = file_get_contents(__DIR__ . "/../../public/assets/app.js");
         $test->assertStringContains('dataset.input === "select"', $js);
         $test->assertStringContains('querySelector("input, select")', $js);
@@ -205,7 +205,7 @@ return [
         $test->assertStringContains("data-dismiss-pwa-install", $bootstrap);
         $test->assertStringContains("data-pwa-ready-note", $bootstrap);
         $test->assertStringContains('can_show_pwa_install', $bootstrap);
-        $test->assertStringContains('church-care-v25', $worker);
+        $test->assertStringContains('church-care-v26', $worker);
         $test->assertStringContains('SHELL_ASSETS', $worker);
         $test->assertStringNotContains('/manifest.webmanifest', $worker);
     },
