@@ -11,7 +11,9 @@
 /public/uploads/church/*
 !/public/uploads/church/.gitkeep
 !/public/uploads/church/.htaccess
-/storage/person-photos/
+/storage/person-photos/*
+!/storage/person-photos/.gitkeep
+!/storage/person-photos/.htaccess
 .vscode/
 .cursor/*
 !.cursor/mcp.json.example

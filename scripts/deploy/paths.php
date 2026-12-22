@@ -106,6 +106,9 @@ function deploy_is_user_upload_content(string $path): bool
         'public/uploads/church/.gitkeep',
         'public/uploads/church/.htaccess',
         'storage/.htaccess',
+        // Withdrawn photo guards must stay deployable so FTP can delete them.
+        'storage/person-photos/.gitkeep',
+        'storage/person-photos/.htaccess',
     ];
     if (in_array($path, $allowed, true)) {
         return false;

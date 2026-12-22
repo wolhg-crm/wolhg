@@ -58,6 +58,8 @@ return [
             'public/uploads/church/.htaccess',
             'public/uploads/church/.gitkeep',
             'storage/.htaccess',
+            'storage/person-photos/.htaccess',
+            'storage/person-photos/.gitkeep',
             'database/migrations/049_drop_person_photo.sql',
             'preza/index.html',
             'public/assets/fonts/montserrat-400.woff2',
@@ -103,6 +105,19 @@ return [
 
         $test->assertSame(['src/Brand.php', 'src/ChurchTenant.php'], $plan['upload']);
         $test->assertSame(['src/Obsolete.php', 'src/OldBrand.php'], $plan['delete']);
+    },
+
+    'withdrawn person-photo guards can be deleted from production' => function (TestCase $test): void {
+        $plan = deploy_plan_from_changes([
+            ['status' => 'D', 'path' => 'storage/person-photos/.htaccess'],
+            ['status' => 'D', 'path' => 'storage/person-photos/.gitkeep'],
+            ['status' => 'D', 'path' => 'storage/person-photos/1/2/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg'],
+        ]);
+        $test->assertSame([], $plan['upload']);
+        $test->assertSame([
+            'storage/person-photos/.gitkeep',
+            'storage/person-photos/.htaccess',
+        ], $plan['delete']);
     },
 
     'upload wins over delete for the same path' => function (TestCase $test): void {
