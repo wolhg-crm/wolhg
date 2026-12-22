@@ -36,5 +36,26 @@ return [
         $test->assertStringContains('persistAttendanceMark', $js);
         $test->assertStringContains('.attendance-card', $css);
         $test->assertStringContains('.meeting-attendance.is-deck-mode #attendance-list', $css);
+        $test->assertStringContains('person_initials_avatar_html', $index);
+        $test->assertStringNotContains('person_photo_avatar_html', $index);
+        $test->assertStringNotContains('/person-photo', $index);
+    },
+
+    'initials use the first letters of the first two name parts' => function (TestCase $test): void {
+        $test->assertSame('ИС', person_initials('Иван Сергеев'));
+        $test->assertSame('А', person_initials('Анна'));
+        $test->assertSame('?', person_initials('   '));
+        $test->assertSame('МП', person_initials('  мария   петрова  сидорова '));
+    },
+
+    'swipe card avatar shows initials without photo markup' => function (TestCase $test): void {
+        $html = person_initials_avatar_html('Ольга Соколова');
+        $test->assertStringContains('person-avatar--deck', $html);
+        $test->assertStringContains('ОС', $html);
+        $test->assertStringNotContains('<img ', $html);
+        $test->assertStringNotContains('/person-photo', $html);
+
+        $escaped = person_initials_avatar_html('<script>');
+        $test->assertStringNotContains('<script>', $escaped);
     },
 ];

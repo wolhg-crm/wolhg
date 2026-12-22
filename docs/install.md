@@ -5,7 +5,7 @@
 
 ## Требования
 
-- PHP **8.5+** с расширениями `pdo_mysql`, `mbstring`, `json`, `openssl`, `curl`; для сжатия фотографий желательны `gd` и `exif`
+- PHP **8.5+** с расширениями `pdo_mysql`, `mbstring`, `json`, `openssl`, `curl`
 - MySQL 8.x или совместимая MariaDB
 - Apache с `mod_rewrite` (или эквивалент)
 - Composer на машине сборки (на shared hosting можно залить готовый `vendor/`)

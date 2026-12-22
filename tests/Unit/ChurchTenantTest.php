@@ -164,7 +164,7 @@ return [
         $test->assertFalse(is_file(__DIR__ . '/../../public/manifest.webmanifest'));
         $test->assertStringContains('send_pwa_manifest_response(current_church_slug())', $index);
         $test->assertStringContains("pwa_manifest_href(", $bootstrap);
-        $test->assertStringContains('church-care-v26', $sw);
+        $test->assertStringContains('church-care-v27', $sw);
         $test->assertStringContains('SHELL_ASSETS', $sw);
         $test->assertStringNotContains('/manifest.webmanifest"', $sw);
         $test->assertStringNotContains('/manifest.webmanifest', $sw);

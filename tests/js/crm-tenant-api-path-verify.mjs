@@ -50,10 +50,6 @@ assert(
   "TC3 failed: knowledge upload must be tenant-prefixed"
 );
 assert(
-  crmTenantApiPath("/person-photo-save") === "/pushkino/person-photo-save",
-  "TC3 failed: person photo upload must be tenant-prefixed"
-);
-assert(
   crmTenantApiPath("/meeting-attendance-mark") === "/pushkino/meeting-attendance-mark",
   "TC3 failed: attendance mark must be tenant-prefixed"
 );

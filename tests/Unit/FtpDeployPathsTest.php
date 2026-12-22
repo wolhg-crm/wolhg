@@ -60,7 +60,7 @@ return [
             'storage/.htaccess',
             'storage/person-photos/.htaccess',
             'storage/person-photos/.gitkeep',
-            'src/PersonPhoto.php',
+            'database/migrations/049_drop_person_photo.sql',
             'preza/index.html',
             'public/assets/fonts/montserrat-400.woff2',
         ] as $path) {

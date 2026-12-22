@@ -49,7 +49,8 @@ return [
         $test->assertStringContains('"php": "8.5.0"', $composer);
         $test->assertStringContains('"php": ">=8.5"', $lock);
         $test->assertStringContains('FROM php:8.5-apache', $dockerfile);
-        $test->assertStringContains('docker-php-ext-install curl mbstring pdo_mysql gd exif', $dockerfile);
+        $test->assertStringContains('docker-php-ext-install curl mbstring pdo_mysql', $dockerfile);
+        $test->assertStringNotContains('gd exif', $dockerfile);
     },
     'application configuration is file based' => function (TestCase $test): void {
         $config = file_get_contents(__DIR__ . '/../../config/app.php');
@@ -119,22 +120,28 @@ return [
         $test->assertStringContains('care_followup_paused = 0', $features);
         $test->assertStringContains('care_followup_paused_until = NULL', $features);
     },
-    'person photos are private pastoral files with migration 048' => function (TestCase $test): void {
+    'person photos are withdrawn after migration 049' => function (TestCase $test): void {
         $schema = (string) file_get_contents(__DIR__ . '/../../database/init/001_schema.sql');
-        $migration = (string) file_get_contents(__DIR__ . '/../../database/migrations/048_person_photo.sql');
+        $drop = (string) file_get_contents(__DIR__ . '/../../database/migrations/049_drop_person_photo.sql');
         $verify = (string) file_get_contents(__DIR__ . '/../../bin/verify-schema.php');
         $index = (string) file_get_contents(__DIR__ . '/../../public/index.php');
         $modules = (string) file_get_contents(__DIR__ . '/../../src/load_modules.php');
+        $migrate = (string) file_get_contents(__DIR__ . '/../../src/Migrate.php');
         $htaccess = (string) file_get_contents(__DIR__ . '/../../storage/person-photos/.htaccess');
         $rootHtaccess = (string) file_get_contents(__DIR__ . '/../../.htaccess');
 
-        $test->assertStringContains('photo_path VARCHAR(255) NULL', $schema);
-        $test->assertStringContains('ADD COLUMN photo_path VARCHAR(255) NULL AFTER telegram', $migration);
+        $test->assertStringNotContains('photo_path VARCHAR(255) NULL', $schema);
+        $test->assertStringContains('DROP COLUMN photo_path', $drop);
         $test->assertFileExists(__DIR__ . '/../../database/migrations/048_person_photo.sql');
-        $test->assertStringContains('048_person_photo.sql', $verify);
-        $test->assertStringContains("'PersonPhoto.php'", $modules);
-        $test->assertStringContains('/person-photo', $index);
-        $test->assertStringContains('person_photo_handle_post', $index);
+        $test->assertFileExists(__DIR__ . '/../../database/migrations/049_drop_person_photo.sql');
+        $test->assertStringContains('049_drop_person_photo.sql', $verify);
+        $test->assertStringContains('withdrawn column `photo_path`', $verify);
+        $test->assertStringContains('migrate_purge_person_photo_files', $migrate);
+        $test->assertStringNotContains("'PersonPhoto.php'", $modules);
+        $test->assertFalse(is_file(__DIR__ . '/../../src/PersonPhoto.php'));
+        $test->assertStringNotContains('/person-photo', $index);
+        $test->assertStringNotContains('person_photo_handle_post', $index);
+        $test->assertStringContains('person_initials_avatar_html', $index);
         $test->assertStringContains('Require all denied', $htaccess);
         $test->assertStringContains('storage', $rootHtaccess);
         $test->assertFileExists(__DIR__ . '/../../storage/person-photos/.gitkeep');
