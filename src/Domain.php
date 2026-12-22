@@ -34,6 +34,104 @@ function latest_care_date(?string ...$dates): ?string
 }
 
 /**
+ * Strict calendar date (YYYY-MM-DD). Invalid or empty values become null.
+ */
+function normalize_care_calendar_date(?string $value): ?string
+{
+    $trimmed = trim((string) $value);
+    if ($trimmed === '' || preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed) !== 1) {
+        return null;
+    }
+
+    $parsed = DateTimeImmutable::createFromFormat('Y-m-d', $trimmed);
+    if (!$parsed instanceof DateTimeImmutable || $parsed->format('Y-m-d') !== $trimmed) {
+        return null;
+    }
+
+    return $trimmed;
+}
+
+/**
+ * Normalize "today" (or an explicit Y-m-d) to a calendar date.
+ */
+function care_today_date(string $today = 'today'): string
+{
+    try {
+        return (new DateTimeImmutable($today))->format('Y-m-d');
+    } catch (\Exception) {
+        return (new DateTimeImmutable('today'))->format('Y-m-d');
+    }
+}
+
+/**
+ * Whole days from $date to $today. Future dates count as 0. Null when $date is unusable.
+ */
+function care_days_since_date(?string $date, string $today = 'today'): ?int
+{
+    $normalized = normalize_care_calendar_date($date);
+    if ($normalized === null) {
+        return null;
+    }
+
+    $todayDate = care_today_date($today);
+    if ($normalized > $todayDate) {
+        return 0;
+    }
+
+    return (new DateTimeImmutable($todayDate))->diff(new DateTimeImmutable($normalized))->days;
+}
+
+/**
+ * Pause is active when the flag is on and the optional end date is empty or still in force.
+ * A non-empty unparseable end date does not snooze follow-up.
+ */
+function care_followup_pause_is_active(bool $paused, ?string $pausedUntil, string $today = 'today'): bool
+{
+    if (!$paused) {
+        return false;
+    }
+
+    $rawUntil = trim((string) $pausedUntil);
+    if ($rawUntil === '') {
+        return true;
+    }
+
+    $until = normalize_care_calendar_date($rawUntil);
+    if ($until === null) {
+        return false;
+    }
+
+    return $until >= care_today_date($today);
+}
+
+/**
+ * Whether pastoral follow-up is currently deferred by pause, a future next contact,
+ * or a logged contact newer than 30 days without a due next-contact date.
+ */
+function care_followup_is_deferred(
+    ?string $lastLoggedContact,
+    ?string $nextContactAt,
+    bool $followupPaused = false,
+    ?string $followupPausedUntil = null,
+    string $today = 'today'
+): bool {
+    if (care_followup_pause_is_active($followupPaused, $followupPausedUntil, $today)) {
+        return true;
+    }
+
+    $todayDate = care_today_date($today);
+    $next = normalize_care_calendar_date($nextContactAt);
+    if ($next !== null && $next > $todayDate) {
+        return true;
+    }
+
+    $nextDue = $next !== null && $next <= $todayDate;
+    $loggedDays = care_days_since_date($lastLoggedContact, $todayDate);
+
+    return $loggedDays !== null && $loggedDays <= 30 && !$nextDue;
+}
+
+/**
  * Latest known visit date for care radar.
  *
  * Meeting attendance (`present` / `new`) wins when newer; otherwise the person's
@@ -707,9 +805,26 @@ function newcomer_followup_tasks(int $personId, int $groupId, int $assignedTo, s
     return $tasks;
 }
 
-function care_gap_task(?string $lastAttendance, ?string $lastContact, int $personId, int $groupId, int $assignedTo, string $fullName, string $today = 'today'): ?array
-{
-    [, , $attendanceDays, $contactDays] = care_status($lastAttendance, $lastContact, $today);
+function care_gap_task(
+    ?string $lastAttendance,
+    ?string $lastContact,
+    int $personId,
+    int $groupId,
+    int $assignedTo,
+    string $fullName,
+    string $today = 'today',
+    ?string $lastLoggedContact = null,
+    ?string $nextContactAt = null,
+    bool $followupPaused = false,
+    ?string $followupPausedUntil = null
+): ?array {
+    $todayDate = care_today_date($today);
+
+    if (care_followup_is_deferred($lastLoggedContact, $nextContactAt, $followupPaused, $followupPausedUntil, $todayDate)) {
+        return null;
+    }
+
+    [, , $attendanceDays, $contactDays] = care_status($lastAttendance, $lastContact, $todayDate);
     if ($attendanceDays <= 21 && $contactDays <= 30) {
         return null;
     }
@@ -719,7 +834,7 @@ function care_gap_task(?string $lastAttendance, ?string $lastContact, int $perso
         'group_id' => $groupId,
         'assigned_to' => $assignedTo,
         'title' => 'Связаться: ' . $fullName . ' выпадает из общения',
-        'due_date' => (new DateTimeImmutable($today))->format('Y-m-d'),
+        'due_date' => $todayDate,
         'type' => 'absence',
     ];
 }
