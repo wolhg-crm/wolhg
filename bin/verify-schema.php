@@ -46,8 +46,8 @@ function schema_required_objects(): array
         ],
         [
             'table' => 'people',
-            'columns' => ['care_followup_paused', 'care_followup_paused_until', 'photo_path'],
-            'migration' => 'database/migrations/047_person_care_followup_pause.sql, 048_person_photo.sql',
+            'columns' => ['care_followup_paused', 'care_followup_paused_until'],
+            'migration' => 'database/migrations/047_person_care_followup_pause.sql',
         ],
         [
             'table' => 'user_api_keys',
@@ -170,6 +170,10 @@ foreach (schema_required_objects() as $requirement) {
             . implode(', ', $missing)
             . " (apply {$requirement['migration']})";
     }
+}
+
+if (schema_table_exists('people') && schema_missing_columns('people', ['photo_path']) === []) {
+    $failures[] = 'table `people` still has withdrawn column `photo_path` (apply database/migrations/049_drop_person_photo.sql)';
 }
 
 $dbName = (string) (fetch_one('SELECT DATABASE() AS db_name')['db_name'] ?? '');

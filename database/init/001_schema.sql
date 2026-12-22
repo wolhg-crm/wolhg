@@ -147,7 +147,6 @@ CREATE TABLE people (
   phone VARCHAR(80) NULL,
   email VARCHAR(190) NULL,
   telegram VARCHAR(120) NULL,
-  photo_path VARCHAR(255) NULL,
   birth_date DATE NULL,
   address VARCHAR(255) NULL,
   marital_status VARCHAR(80) NULL,

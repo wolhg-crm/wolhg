@@ -149,8 +149,10 @@ function migrate_effect_probe_map(): array
             'table' => 'people',
             'column' => 'care_followup_paused_until',
         ],
-        '048_person_photo.sql' => [
-            'type' => 'column',
+        // 048_person_photo.sql is historical: 049 drops photo_path, so a column probe
+        // would self-heal and re-add the withdrawn field.
+        '049_drop_person_photo.sql' => [
+            'type' => 'column_absent',
             'table' => 'people',
             'column' => 'photo_path',
         ],
@@ -175,6 +177,7 @@ function migrate_effect_present(PDO $pdo, string $version): ?bool
     return match ($probe['type']) {
         'table' => migrate_table_exists($pdo, (string) $probe['table']),
         'column' => migrate_column_exists($pdo, (string) $probe['table'], (string) $probe['column']),
+        'column_absent' => !migrate_column_exists($pdo, (string) $probe['table'], (string) $probe['column']),
         'index' => migrate_index_exists($pdo, (string) $probe['table'], (string) $probe['index']),
         'tables' => migrate_all_tables_exist($pdo, $probe['tables'] ?? []),
         'users_role_enum_district_leader' => migrate_district_leader_enum_present($pdo),
@@ -432,6 +435,38 @@ function migrate_apply_person_photo(PDO $pdo): void
     }
 }
 
+function migrate_purge_person_photo_files(): void
+{
+    $root = dirname(__DIR__) . '/storage/person-photos';
+    if (!is_dir($root)) {
+        return;
+    }
+
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($iterator as $file) {
+        $name = $file->getFilename();
+        if (in_array($name, ['.htaccess', '.gitkeep'], true)) {
+            continue;
+        }
+        if ($file->isDir()) {
+            @rmdir($file->getPathname());
+            continue;
+        }
+        @unlink($file->getPathname());
+    }
+}
+
+function migrate_apply_drop_person_photo(PDO $pdo): void
+{
+    migrate_purge_person_photo_files();
+    if (migrate_column_exists($pdo, 'people', 'photo_path')) {
+        $pdo->exec('ALTER TABLE people DROP COLUMN photo_path');
+    }
+}
+
 /**
  * Execute migration SQL statements without requiring a fresh schema_migrations row.
  * Used for self-heal when a version was recorded but the effect is missing.
@@ -451,6 +486,7 @@ function migrate_exec_file(PDO $pdo, string $version): void
         '046_church_service_and_attendance_taker.sql' => 'migrate_apply_church_service_and_attendance_taker',
         '047_person_care_followup_pause.sql' => 'migrate_apply_person_care_followup_pause',
         '048_person_photo.sql' => 'migrate_apply_person_photo',
+        '049_drop_person_photo.sql' => 'migrate_apply_drop_person_photo',
     ];
     if (isset($special[$version])) {
         try {
