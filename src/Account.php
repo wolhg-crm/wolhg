@@ -1231,14 +1231,8 @@ function delete_person_account_card(array $person): void
         $pdo->prepare('DELETE FROM service_schedule WHERE person_id = ?')->execute([$personId]);
         $pdo->prepare('UPDATE participant_requests SET person_id = NULL WHERE person_id = ?')->execute([$personId]);
         $pdo->prepare('UPDATE account_invitations SET used_at = COALESCE(used_at, NOW()) WHERE person_id = ? AND used_at IS NULL')->execute([$personId]);
-        $photoSql = (function_exists('people_photo_ready') && people_photo_ready())
-            ? ', photo_path = NULL'
-            : '';
-        $pdo->prepare('UPDATE people SET user_id = NULL, is_leader = 0, is_potential_leader = 0' . $photoSql . ', deleted_at = NOW() WHERE id = ?')->execute([$personId]);
+        $pdo->prepare('UPDATE people SET user_id = NULL, is_leader = 0, is_potential_leader = 0, deleted_at = NOW() WHERE id = ?')->execute([$personId]);
         $pdo->commit();
-        if (function_exists('person_photo_purge_person')) {
-            person_photo_purge_person($person);
-        }
     } catch (Throwable $e) {
         $pdo->rollBack();
         throw $e;

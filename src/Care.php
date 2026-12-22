@@ -431,6 +431,35 @@ function attendance_swipe_status_from_direction(string $direction): ?string
     };
 }
 
+function person_initials(string $fullName): string
+{
+    $fullName = trim(preg_replace('/\s+/u', ' ', $fullName) ?? '');
+    if ($fullName === '') {
+        return '?';
+    }
+
+    $parts = preg_split('/\s+/u', $fullName) ?: [];
+    $letters = [];
+    foreach ($parts as $part) {
+        $char = mb_substr($part, 0, 1);
+        if ($char !== '') {
+            $letters[] = mb_strtoupper($char);
+        }
+        if (count($letters) === 2) {
+            break;
+        }
+    }
+
+    return $letters === [] ? '?' : implode('', $letters);
+}
+
+function person_initials_avatar_html(string $fullName): string
+{
+    $initials = htmlspecialchars(person_initials($fullName), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+    return '<div class="person-avatar person-avatar--deck" aria-hidden="true">' . $initials . '</div>';
+}
+
 /**
  * Strip encrypted/sensitive fields before exposing a person row to MCP/AI clients.
  *

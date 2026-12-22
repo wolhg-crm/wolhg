@@ -39,7 +39,6 @@ lint:
 	php -l src/Account.php
 	php -l src/Bots.php
 	php -l src/Care.php
-	php -l src/PersonPhoto.php
 	php -l src/McpApiKeys.php
 	php -l src/McpTools.php
 	php -l src/Mcp.php

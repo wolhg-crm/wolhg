@@ -274,8 +274,7 @@ function dashboard(array $user): void
 
 function render_person_row(array $person): void
 {
-    $avatar = function_exists('person_photo_avatar_html') ? person_photo_avatar_html($person, 'sm') : '';
-    echo '<div class="care-row"><span class="dot ' . e($person['care_level']) . '"></span>' . $avatar . '<div><a href="' . e(app_path('/person?id=' . (int) $person['id'])) . '"><strong>' . e($person['full_name']) . '</strong></a><p>' . e($person['care_label']) . ' · ' . e($person['group_name'] ?? '') . '</p></div><div class="row-actions">';
+    echo '<div class="care-row"><span class="dot ' . e($person['care_level']) . '"></span><div><a href="' . e(app_path('/person?id=' . (int) $person['id'])) . '"><strong>' . e($person['full_name']) . '</strong></a><p>' . e($person['care_label']) . ' · ' . e($person['group_name'] ?? '') . '</p></div><div class="row-actions">';
     $phoneHref = phone_href($person['phone'] ?? null);
     $telegramHref = telegram_href($person['telegram'] ?? null);
     if ($phoneHref !== '') echo '<a class="icon-btn" href="tel:' . e($phoneHref) . '" title="Позвонить">☎</a>';
@@ -406,11 +405,7 @@ function group_page(array $user): void
         } else {
             echo '<p class="muted">Введите часть имени или контакта, чтобы найти человека в базе церкви.</p>';
         }
-        echo '<h2>Новый человек</h2><form method="post" action="' . e(app_path('/person-create')) . '" class="stack" enctype="multipart/form-data">' . csrf_field() . '<input type="hidden" name="group_id" value="' . $id . '"><label>Имя и фамилия<input name="full_name" required></label><label>Email<input name="email" type="email"></label><label>Телефон' . phone_input('phone') . '</label><label>Telegram' . telegram_input('telegram') . '</label><label>Первое посещение<input name="first_visit_date" type="date" value="' . e(date('Y-m-d')) . '"></label>';
-        if (function_exists('people_photo_ready') && people_photo_ready()) {
-            echo '<label>Фотография<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/gif"></label><p class="muted">Можно добавить сразу или позже на карточке. Фото помогает узнать человека при отметке посещаемости.</p>';
-        }
-        echo '<button class="primary">Создать новую карточку</button></form>';
+        echo '<h2>Новый человек</h2><form method="post" action="' . e(app_path('/person-create')) . '" class="stack">' . csrf_field() . '<input type="hidden" name="group_id" value="' . $id . '"><label>Имя и фамилия<input name="full_name" required></label><label>Email<input name="email" type="email"></label><label>Телефон' . phone_input('phone') . '</label><label>Telegram' . telegram_input('telegram') . '</label><label>Первое посещение<input name="first_visit_date" type="date" value="' . e(date('Y-m-d')) . '"></label><button class="primary">Создать новую карточку</button></form>';
     }
     if ($canMark) {
         echo '<h2>Новая встреча</h2><form method="post" action="' . e(app_path('/meeting-create')) . '" class="stack">' . csrf_field() . '<input type="hidden" name="group_id" value="' . $id . '"><label>Дата<input name="meeting_date" type="date" value="' . e(date('Y-m-d')) . '" required></label><label>Тема<input name="topic" placeholder="Тема встречи"></label><button class="primary">Создать встречу</button></form>';
@@ -459,7 +454,7 @@ function meeting_page(array $user): void
             echo '<article class="attendance-card" data-attendance-card data-person-id="' . (int) $person['id'] . '" data-status="' . e($status) . '" data-index="' . (int) $index . '">';
             echo '<div class="attendance-card__stamp attendance-card__stamp--present" aria-hidden="true">Был</div>';
             echo '<div class="attendance-card__stamp attendance-card__stamp--absent" aria-hidden="true">Не был</div>';
-            echo function_exists('person_photo_avatar_html') ? person_photo_avatar_html($person, 'deck') : '';
+            echo person_initials_avatar_html((string) ($person['full_name'] ?? ''));
             echo '<div class="attendance-card__meta"><h3>' . e($person['full_name']) . '</h3><p>' . e($person['care_label']) . '</p></div>';
             echo '</article>';
         }
@@ -475,7 +470,7 @@ function meeting_page(array $user): void
     echo '<div id="attendance-list" class="check-list">';
     foreach ($people as $person) {
         $checked = (($presentMap[$person['id']] ?? '') !== 'absent' && isset($presentMap[$person['id']])) ? ' checked' : '';
-        echo '<label>' . (function_exists('person_photo_avatar_html') ? person_photo_avatar_html($person, 'sm') : '') . '<input type="checkbox" name="present[]" value="' . (int) $person['id'] . '"' . $checked . '><span>' . e($person['full_name']) . '</span><small>' . e($person['care_label']) . '</small></label>';
+        echo '<label><input type="checkbox" name="present[]" value="' . (int) $person['id'] . '"' . $checked . '><span>' . e($person['full_name']) . '</span><small>' . e($person['care_label']) . '</small></label>';
     }
     if (!$people) {
         echo '<p class="muted">В группе пока нет людей для отметки.</p>';
@@ -570,11 +565,7 @@ function person_page(array $user): void
     $phoneHref = phone_href($person['phone'] ?? null);
     $telegramHref = telegram_href($person['telegram'] ?? null);
 
-    echo '<section class="person-hero panel"><div class="person-hero-main"><span class="dot ' . e($careLevel) . '" title="' . e($careLabel) . '"></span>';
-    if (function_exists('person_photo_avatar_html')) {
-        echo person_photo_avatar_html($person, 'lg');
-    }
-    echo '<div>';
+    echo '<section class="person-hero panel"><div class="person-hero-main"><span class="dot ' . e($careLevel) . '" title="' . e($careLabel) . '"></span><div>';
     echo '<p class="eyebrow">' . e(($person['church_name'] ?? '') . ' · ' . $person['group_name']) . '</p>';
     if ($canEdit) {
         $nameMeta = person_field_presentation('full_name', $person['full_name'] ?? null);
@@ -608,12 +599,6 @@ function person_page(array $user): void
         echo '<a class="ghost" href="' . e(app_path('/users')) . '">Люди</a>';
     }
     echo '</div></section>';
-    if (function_exists('person_photo_field_html')) {
-        $photoBlock = person_photo_field_html($person, person_can_edit_photo($user, $person));
-        if ($photoBlock !== '') {
-            echo '<section class="panel person-photo-panel"><h2>Фотография</h2>' . $photoBlock . '</section>';
-        }
-    }
 
     echo '<section class="grid two"><article class="panel"><h2>Контакты</h2><dl class="details">';
     render_person_detail_field('Телефон', 'phone', $person['phone'] ?? null, $canEdit, $id);
@@ -1355,9 +1340,6 @@ if ($method === 'POST' && $path === '/person-create') {
         // Membership table may be unavailable until migration; primary group_id already set.
     }
     audit('person_create', 'person', $personId, ['group_id' => (int) $group['id']]);
-    if (function_exists('person_photo_attach_after_create')) {
-        person_photo_attach_after_create($user, $personId);
-    }
     ajax_redirect('/person?id=' . $personId, 'Карточка человека создана');
 }
 if ($method === 'POST' && $path === '/person-set-group') {
@@ -1497,12 +1479,6 @@ if ($method === 'POST' && $path === '/meeting-create') {
             : 'Не удалось создать встречу';
         ajax_redirect('/groups', $message);
     }
-}
-if ($path === '/person-photo') {
-    person_photo_send_response($user);
-}
-if ($method === 'POST' && $path === '/person-photo-save') {
-    person_photo_handle_post($user);
 }
 if ($method === 'POST' && $path === '/meeting-attendance-mark') {
     verify_csrf();

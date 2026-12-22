@@ -285,7 +285,7 @@ function crmTenantSlugFromPath(pathname) {
       "homegroup", "join", "prayer-request", "miracle-share", "api", "social", "bot", "bots",
       "mcp", "geocode", "assets", "uploads", "admin", "push", "preza",
       "person-field-update", "person-update", "knowledge-image-upload",
-      "person-photo", "person-photo-save", "meeting-attendance-mark"
+      "meeting-attendance-mark"
     ]);
     if (reserved.has(first)) return "";
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(first)) return "";
