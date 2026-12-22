@@ -18,6 +18,8 @@ return [
         $domain = file_get_contents(__DIR__ . '/../../src/Domain.php');
 
         $test->assertStringContains('ensure_automations', $doc);
+        $test->assertStringContains('Следующий контакт', $doc);
+        $test->assertStringContains('пауза сопровождения', $doc);
         $test->assertStringContains('6 недель', $doc);
         $test->assertStringContains('first_visit_date', $doc);
         $test->assertStringContains('needs_radar_notification', $bootstrap);

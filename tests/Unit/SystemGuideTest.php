@@ -286,6 +286,8 @@ return [
         $test->assertStringContains('Не был 1 неделю', $html);
         $test->assertStringContains('Позвонить новичку', $html);
         $test->assertStringContains('выпадает из общения', $html);
+        $test->assertStringContains('Следующий контакт', $html);
+        $test->assertStringContains('Пауза / долгосрочное сопровождение', $html);
         $test->assertStringContains('id="article-process-care-radar"', $html);
         $test->assertStringContains('class="dot green"', $html);
         $test->assertStringNotContains('Матрица прав', $html);

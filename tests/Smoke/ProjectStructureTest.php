@@ -104,6 +104,21 @@ return [
         $test->assertStringNotContains('UNIQUE KEY uniq_open_task', $schema);
         $test->assertFileExists(__DIR__ . '/../../database/migrations/003_fix_task_lifecycle_unique_key.sql');
     },
+    'person care follow-up pause columns are in schema and migration 047' => function (TestCase $test): void {
+        $schema = (string) file_get_contents(__DIR__ . '/../../database/init/001_schema.sql');
+        $migration = (string) file_get_contents(__DIR__ . '/../../database/migrations/047_person_care_followup_pause.sql');
+        $verify = (string) file_get_contents(__DIR__ . '/../../bin/verify-schema.php');
+        $features = (string) file_get_contents(__DIR__ . '/../../src/Features.php');
+
+        $test->assertStringContains('care_followup_paused TINYINT(1) NOT NULL DEFAULT 0', $schema);
+        $test->assertStringContains('care_followup_paused_until DATE NULL', $schema);
+        $test->assertStringContains('care_followup_paused', $migration);
+        $test->assertStringContains('care_followup_paused_until', $migration);
+        $test->assertFileExists(__DIR__ . '/../../database/migrations/047_person_care_followup_pause.sql');
+        $test->assertStringContains('047_person_care_followup_pause.sql', $verify);
+        $test->assertStringContains('care_followup_paused = 0', $features);
+        $test->assertStringContains('care_followup_paused_until = NULL', $features);
+    },
 
     'mvp completion tables and routes are present' => function (TestCase $test): void {
         $schema = file_get_contents(__DIR__ . '/../../database/init/001_schema.sql');
