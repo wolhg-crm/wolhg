@@ -274,7 +274,8 @@ function dashboard(array $user): void
 
 function render_person_row(array $person): void
 {
-    echo '<div class="care-row"><span class="dot ' . e($person['care_level']) . '"></span><div><a href="' . e(app_path('/person?id=' . (int) $person['id'])) . '"><strong>' . e($person['full_name']) . '</strong></a><p>' . e($person['care_label']) . ' · ' . e($person['group_name'] ?? '') . '</p></div><div class="row-actions">';
+    $avatar = function_exists('person_photo_avatar_html') ? person_photo_avatar_html($person, 'sm') : '';
+    echo '<div class="care-row"><span class="dot ' . e($person['care_level']) . '"></span>' . $avatar . '<div><a href="' . e(app_path('/person?id=' . (int) $person['id'])) . '"><strong>' . e($person['full_name']) . '</strong></a><p>' . e($person['care_label']) . ' · ' . e($person['group_name'] ?? '') . '</p></div><div class="row-actions">';
     $phoneHref = phone_href($person['phone'] ?? null);
     $telegramHref = telegram_href($person['telegram'] ?? null);
     if ($phoneHref !== '') echo '<a class="icon-btn" href="tel:' . e($phoneHref) . '" title="Позвонить">☎</a>';
@@ -405,7 +406,11 @@ function group_page(array $user): void
         } else {
             echo '<p class="muted">Введите часть имени или контакта, чтобы найти человека в базе церкви.</p>';
         }
-        echo '<h2>Новый человек</h2><form method="post" action="' . e(app_path('/person-create')) . '" class="stack">' . csrf_field() . '<input type="hidden" name="group_id" value="' . $id . '"><label>Имя и фамилия<input name="full_name" required></label><label>Email<input name="email" type="email"></label><label>Телефон' . phone_input('phone') . '</label><label>Telegram' . telegram_input('telegram') . '</label><label>Первое посещение<input name="first_visit_date" type="date" value="' . e(date('Y-m-d')) . '"></label><button class="primary">Создать новую карточку</button></form>';
+        echo '<h2>Новый человек</h2><form method="post" action="' . e(app_path('/person-create')) . '" class="stack" enctype="multipart/form-data">' . csrf_field() . '<input type="hidden" name="group_id" value="' . $id . '"><label>Имя и фамилия<input name="full_name" required></label><label>Email<input name="email" type="email"></label><label>Телефон' . phone_input('phone') . '</label><label>Telegram' . telegram_input('telegram') . '</label><label>Первое посещение<input name="first_visit_date" type="date" value="' . e(date('Y-m-d')) . '"></label>';
+        if (function_exists('people_photo_ready') && people_photo_ready()) {
+            echo '<label>Фотография<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/gif"></label><p class="muted">Можно добавить сразу или позже на карточке. Фото помогает узнать человека при отметке посещаемости.</p>';
+        }
+        echo '<button class="primary">Создать новую карточку</button></form>';
     }
     if ($canMark) {
         echo '<h2>Новая встреча</h2><form method="post" action="' . e(app_path('/meeting-create')) . '" class="stack">' . csrf_field() . '<input type="hidden" name="group_id" value="' . $id . '"><label>Дата<input name="meeting_date" type="date" value="' . e(date('Y-m-d')) . '" required></label><label>Тема<input name="topic" placeholder="Тема встречи"></label><button class="primary">Создать встречу</button></form>';
@@ -428,15 +433,58 @@ function meeting_page(array $user): void
     $people = care_people($user, (int) $meeting['group_id'], 'attendance');
     $present = fetch_all('SELECT person_id, status FROM attendance WHERE meeting_id = ?', [$id]);
     $presentMap = array_column($present, 'status', 'person_id');
+    $canMark = can_mark_attendance($user);
+    $atmosphere = (string) ($meeting['atmosphere'] ?? '');
+    $hadConflicts = (int) ($meeting['had_conflicts'] ?? 0) === 1;
+    $pastorHelp = (int) ($meeting['pastor_help_needed'] ?? 0) === 1;
 
     page_header('Встреча: ' . $meeting['group_name'], $user);
-    echo '<form method="post" action="' . e(app_path('/meeting-save')) . '" class="panel stack">' . csrf_field() . '<input type="hidden" name="meeting_id" value="' . $id . '"><div class="panel-head"><div><p class="eyebrow">' . e($meeting['meeting_date']) . '</p><h2>' . e($meeting['topic'] ?: 'Без темы') . '</h2></div><button type="button" class="ghost" data-toggle-all="#attendance-list">Отметить всех</button></div>';
+    echo '<form method="post" action="' . e(app_path('/meeting-save')) . '" class="panel stack meeting-attendance" data-meeting-attendance data-meeting-id="' . $id . '" data-mark-url="' . e(app_path('/meeting-attendance-mark')) . '">' . csrf_field() . '<input type="hidden" name="meeting_id" value="' . $id . '"><div class="panel-head"><div><p class="eyebrow">' . e($meeting['meeting_date']) . '</p><h2>' . e($meeting['topic'] ?: 'Без темы') . '</h2></div><div class="quick-actions">';
+    if ($canMark) {
+        echo '<div class="attendance-mode-toggle" role="tablist" aria-label="Режим отметки">';
+        echo '<button type="button" class="ghost is-active" data-attendance-mode="deck" role="tab" aria-selected="true">Карточки</button>';
+        echo '<button type="button" class="ghost" data-attendance-mode="list" role="tab" aria-selected="false">Список</button>';
+        echo '</div>';
+        echo '<button type="button" class="ghost" data-toggle-all="#attendance-list">Отметить всех</button>';
+    }
+    echo '</div></div>';
+
+    if ($canMark && $people) {
+        echo '<div class="attendance-deck" data-attendance-deck hidden>';
+        echo '<p class="muted attendance-deck__hint">Взмах вправо — был на встрече, влево — не был. Можно пользоваться кнопками или стрелками клавиатуры.</p>';
+        echo '<div class="attendance-deck__stage" data-attendance-stage>';
+        foreach ($people as $index => $person) {
+            $saved = isset($presentMap[$person['id']]);
+            $status = $saved ? ((($presentMap[$person['id']] ?? '') !== 'absent') ? 'present' : 'absent') : '';
+            echo '<article class="attendance-card" data-attendance-card data-person-id="' . (int) $person['id'] . '" data-status="' . e($status) . '" data-index="' . (int) $index . '">';
+            echo '<div class="attendance-card__stamp attendance-card__stamp--present" aria-hidden="true">Был</div>';
+            echo '<div class="attendance-card__stamp attendance-card__stamp--absent" aria-hidden="true">Не был</div>';
+            echo function_exists('person_photo_avatar_html') ? person_photo_avatar_html($person, 'deck') : '';
+            echo '<div class="attendance-card__meta"><h3>' . e($person['full_name']) . '</h3><p>' . e($person['care_label']) . '</p></div>';
+            echo '</article>';
+        }
+        echo '</div>';
+        echo '<div class="attendance-deck__progress" data-attendance-progress></div>';
+        echo '<div class="attendance-deck__actions">';
+        echo '<button type="button" class="ghost attendance-deck__btn attendance-deck__btn--absent" data-attendance-decide="absent">Не был</button>';
+        echo '<button type="button" class="ghost" data-attendance-undo>Назад</button>';
+        echo '<button type="button" class="primary attendance-deck__btn attendance-deck__btn--present" data-attendance-decide="present">Был</button>';
+        echo '</div></div>';
+    }
+
     echo '<div id="attendance-list" class="check-list">';
     foreach ($people as $person) {
         $checked = (($presentMap[$person['id']] ?? '') !== 'absent' && isset($presentMap[$person['id']])) ? ' checked' : '';
-        echo '<label><input type="checkbox" name="present[]" value="' . (int) $person['id'] . '"' . $checked . '><span>' . e($person['full_name']) . '</span><small>' . e($person['care_label']) . '</small></label>';
+        echo '<label>' . (function_exists('person_photo_avatar_html') ? person_photo_avatar_html($person, 'sm') : '') . '<input type="checkbox" name="present[]" value="' . (int) $person['id'] . '"' . $checked . '><span>' . e($person['full_name']) . '</span><small>' . e($person['care_label']) . '</small></label>';
     }
-    echo '</div><div class="form-grid"><label>Атмосфера<select name="atmosphere"><option value="">Не выбрано</option><option value="excellent">Отлично</option><option value="good">Хорошо</option><option value="normal">Обычно</option><option value="hard">Тяжело</option></select></label><label>Конфликты<select name="had_conflicts"><option value="0">Нет</option><option value="1">Да</option></select></label><label>Нужна помощь пастора<select name="pastor_help_needed"><option value="0">Нет</option><option value="1">Да</option></select></label></div><label>Заметки<textarea name="notes" rows="3">' . e($meeting['notes']) . '</textarea></label><div class="quick-actions"><button class="primary">Сохранить</button><a class="ghost" href="' . e(app_path('/meeting-report?id=' . $id)) . '">Отчет после встречи</a></div></form>';
+    if (!$people) {
+        echo '<p class="muted">В группе пока нет людей для отметки.</p>';
+    }
+    echo '</div><div class="form-grid"><label>Атмосфера<select name="atmosphere"><option value="">Не выбрано</option>';
+    foreach (['excellent' => 'Отлично', 'good' => 'Хорошо', 'normal' => 'Обычно', 'hard' => 'Тяжело'] as $value => $label) {
+        echo '<option value="' . e($value) . '"' . ($atmosphere === $value ? ' selected' : '') . '>' . e($label) . '</option>';
+    }
+    echo '</select></label><label>Конфликты<select name="had_conflicts"><option value="0">Нет</option><option value="1"' . ($hadConflicts ? ' selected' : '') . '>Да</option></select></label><label>Нужна помощь пастора<select name="pastor_help_needed"><option value="0">Нет</option><option value="1"' . ($pastorHelp ? ' selected' : '') . '>Да</option></select></label></div><label>Заметки<textarea name="notes" rows="3">' . e($meeting['notes']) . '</textarea></label><div class="quick-actions"><button class="primary">Сохранить</button><a class="ghost" href="' . e(app_path('/meeting-report?id=' . $id)) . '">Отчет после встречи</a></div></form>';
     page_footer();
 }
 
@@ -522,7 +570,11 @@ function person_page(array $user): void
     $phoneHref = phone_href($person['phone'] ?? null);
     $telegramHref = telegram_href($person['telegram'] ?? null);
 
-    echo '<section class="person-hero panel"><div class="person-hero-main"><span class="dot ' . e($careLevel) . '" title="' . e($careLabel) . '"></span><div>';
+    echo '<section class="person-hero panel"><div class="person-hero-main"><span class="dot ' . e($careLevel) . '" title="' . e($careLabel) . '"></span>';
+    if (function_exists('person_photo_avatar_html')) {
+        echo person_photo_avatar_html($person, 'lg');
+    }
+    echo '<div>';
     echo '<p class="eyebrow">' . e(($person['church_name'] ?? '') . ' · ' . $person['group_name']) . '</p>';
     if ($canEdit) {
         $nameMeta = person_field_presentation('full_name', $person['full_name'] ?? null);
@@ -556,6 +608,12 @@ function person_page(array $user): void
         echo '<a class="ghost" href="' . e(app_path('/users')) . '">Люди</a>';
     }
     echo '</div></section>';
+    if (function_exists('person_photo_field_html')) {
+        $photoBlock = person_photo_field_html($person, person_can_edit_photo($user, $person));
+        if ($photoBlock !== '') {
+            echo '<section class="panel person-photo-panel"><h2>Фотография</h2>' . $photoBlock . '</section>';
+        }
+    }
 
     echo '<section class="grid two"><article class="panel"><h2>Контакты</h2><dl class="details">';
     render_person_detail_field('Телефон', 'phone', $person['phone'] ?? null, $canEdit, $id);
@@ -1297,6 +1355,9 @@ if ($method === 'POST' && $path === '/person-create') {
         // Membership table may be unavailable until migration; primary group_id already set.
     }
     audit('person_create', 'person', $personId, ['group_id' => (int) $group['id']]);
+    if (function_exists('person_photo_attach_after_create')) {
+        person_photo_attach_after_create($user, $personId);
+    }
     ajax_redirect('/person?id=' . $personId, 'Карточка человека создана');
 }
 if ($method === 'POST' && $path === '/person-set-group') {
@@ -1435,6 +1496,36 @@ if ($method === 'POST' && $path === '/meeting-create') {
             ? $e->getMessage()
             : 'Не удалось создать встречу';
         ajax_redirect('/groups', $message);
+    }
+}
+if ($path === '/person-photo') {
+    person_photo_send_response($user);
+}
+if ($method === 'POST' && $path === '/person-photo-save') {
+    person_photo_handle_post($user);
+}
+if ($method === 'POST' && $path === '/meeting-attendance-mark') {
+    verify_csrf();
+    $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+    $personId = (int) ($_POST['person_id'] ?? 0);
+    $status = (string) ($_POST['status'] ?? '');
+    try {
+        $mapped = function_exists('attendance_swipe_status_from_direction')
+            ? attendance_swipe_status_from_direction($status)
+            : null;
+        $saved = meeting_mark_person_attendance_for_user($user, $meetingId, $personId, $mapped ?? $status);
+        if (wants_ajax()) {
+            json_response(['ok' => true, 'message' => 'Отметка сохранена'] + $saved);
+        }
+        ajax_redirect('/meeting?id=' . $meetingId, 'Отметка сохранена');
+    } catch (Throwable $e) {
+        $message = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
+            ? $e->getMessage()
+            : 'Не удалось сохранить отметку';
+        if (wants_ajax()) {
+            json_response(['ok' => false, 'error' => $message], 422);
+        }
+        ajax_redirect('/meeting?id=' . max(0, $meetingId), $message);
     }
 }
 if ($method === 'POST' && $path === '/meeting-save') {
