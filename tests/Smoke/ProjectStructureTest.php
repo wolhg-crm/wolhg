@@ -142,6 +142,7 @@ return [
         $test->assertStringNotContains('/person-photo', $index);
         $test->assertStringNotContains('person_photo_handle_post', $index);
         $test->assertStringContains('person_initials_avatar_html', $index);
+        $test->assertFalse(is_dir(__DIR__ . '/../../storage/person-photos'));
         $test->assertStringContains('Require all denied', $storageHtaccess);
         $test->assertStringContains('storage', $rootHtaccess);
     },
