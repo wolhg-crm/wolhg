@@ -1,4 +1,4 @@
-const CACHE_NAME = "church-care-v25";
+const CACHE_NAME = "church-care-v26";
 const ASSETS = [
   "/assets/app.css",
   "/assets/app.js",

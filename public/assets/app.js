@@ -254,6 +254,7 @@ function swapDocument(html, url, options = {}) {
   initDistrictsMap();
   initChurchLandingEditors();
   churchLandingBindMap();
+  initAttendanceDeck();
 }
 
 function shouldAjaxLink(link, event) {
@@ -283,7 +284,8 @@ function crmTenantSlugFromPath(pathname) {
       "login", "logout", "forgot-password", "reset-password", "account-invite", "role-invite",
       "homegroup", "join", "prayer-request", "miracle-share", "api", "social", "bot", "bots",
       "mcp", "geocode", "assets", "uploads", "admin", "push", "preza",
-      "person-field-update", "person-update", "knowledge-image-upload"
+      "person-field-update", "person-update", "knowledge-image-upload",
+      "person-photo", "person-photo-save", "meeting-attendance-mark"
     ]);
     if (reserved.has(first)) return "";
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(first)) return "";
@@ -926,6 +928,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initDistrictsMap();
   initChurchLandingEditors();
   churchLandingBindMap();
+  initAttendanceDeck();
 
   document.addEventListener("change", (event) => {
     const statusSelect = event.target.closest("[data-prayer-status]");
@@ -992,6 +995,8 @@ document.addEventListener("DOMContentLoaded", () => {
       target.querySelectorAll("input[type=\"checkbox\"]").forEach((input) => {
         input.checked = true;
       });
+      syncAttendanceDeckFromList();
+      document.querySelector("[data-meeting-attendance]")?.dispatchEvent(new Event("attendance:refresh"));
       return;
     }
 
@@ -2675,4 +2680,215 @@ function initChurchLandingEditor(root) {
 
 initChurchLandingEditors();
 churchLandingBindMap();
+initAttendanceDeck();
+
+function attendanceSwipeDecision(dx, threshold = 80) {
+  if (dx >= threshold) return "present";
+  if (dx <= -threshold) return "absent";
+  return null;
+}
+
+function attendanceDeckProgress(cards) {
+  const total = cards.length;
+  const decided = cards.filter((card) => card.dataset.status === "present" || card.dataset.status === "absent").length;
+  const present = cards.filter((card) => card.dataset.status === "present").length;
+  return { total, decided, present, remaining: total - decided };
+}
+
+function syncAttendanceDeckFromList() {
+  const form = document.querySelector("[data-meeting-attendance]");
+  if (!form) return;
+  form.querySelectorAll("[data-attendance-card]").forEach((card) => {
+    const input = form.querySelector(`#attendance-list input[value="${card.dataset.personId}"]`);
+    if (!(input instanceof HTMLInputElement)) return;
+    card.dataset.status = input.checked ? "present" : (card.dataset.status === "absent" ? "absent" : "");
+  });
+}
+
+async function persistAttendanceMark(form, personId, status) {
+  const url = form.getAttribute("data-mark-url") || "";
+  if (!url) return true;
+  const data = new FormData();
+  data.append("meeting_id", form.getAttribute("data-meeting-id") || "");
+  data.append("person_id", String(personId));
+  data.append("status", status);
+  const token = csrfToken();
+  if (token) data.append("_csrf", token);
+  const headers = { ...ajaxHeaders };
+  if (token) headers["X-CSRF-Token"] = token;
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers,
+    body: data
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.ok === false) {
+    throw new Error(payload.error || "Не удалось сохранить отметку");
+  }
+  return true;
+}
+
+function initAttendanceDeck(root = document) {
+  const form = root.querySelector?.("[data-meeting-attendance]") || document.querySelector("[data-meeting-attendance]");
+  if (!(form instanceof HTMLFormElement) || form.dataset.attendanceReady === "1") return;
+  const deck = form.querySelector("[data-attendance-deck]");
+  const list = form.querySelector("#attendance-list");
+  if (!(deck instanceof HTMLElement) || !(list instanceof HTMLElement)) return;
+
+  form.dataset.attendanceReady = "1";
+  const cards = Array.from(deck.querySelectorAll("[data-attendance-card]"));
+  const history = [];
+  const progress = deck.querySelector("[data-attendance-progress]");
+  const storedMode = (() => {
+    try { return window.localStorage?.getItem("wolhg:attendance-mode") || "deck"; } catch (_) { return "deck"; }
+  })();
+
+  const setMode = (mode) => {
+    const next = mode === "list" ? "list" : "deck";
+    form.classList.toggle("is-deck-mode", next === "deck");
+    deck.hidden = next !== "deck";
+    form.querySelectorAll("[data-attendance-mode]").forEach((button) => {
+      const active = button.getAttribute("data-attendance-mode") === next;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    try { window.localStorage?.setItem("wolhg:attendance-mode", next); } catch (_) {}
+  };
+
+  const currentCard = () => cards.find((card) => !card.classList.contains("is-gone") && card.dataset.status !== "present" && card.dataset.status !== "absent")
+    || cards.find((card) => !card.classList.contains("is-gone"));
+
+  const render = () => {
+    const stats = attendanceDeckProgress(cards);
+    if (progress) {
+      progress.textContent = stats.remaining === 0
+        ? `Все отмечены: были ${stats.present} из ${stats.total}`
+        : `Отмечено ${stats.decided} из ${stats.total} · были ${stats.present}`;
+    }
+    cards.forEach((card) => {
+      card.classList.remove("is-behind");
+      card.style.transform = "";
+      const stampPresent = card.querySelector(".attendance-card__stamp--present");
+      const stampAbsent = card.querySelector(".attendance-card__stamp--absent");
+      if (stampPresent) stampPresent.style.opacity = "0";
+      if (stampAbsent) stampAbsent.style.opacity = "0";
+    });
+    const undecided = cards.filter((card) => card.dataset.status !== "present" && card.dataset.status !== "absent");
+    const visible = undecided.length ? undecided : cards;
+    visible.forEach((card, index) => {
+      card.classList.toggle("is-gone", index > 1);
+      card.classList.toggle("is-behind", index === 1);
+      card.style.zIndex = String(20 - index);
+    });
+    cards.forEach((card) => {
+      if (!visible.includes(card)) card.classList.add("is-gone");
+    });
+    deck.classList.toggle("is-complete", stats.remaining === 0);
+  };
+
+  const applyDecision = async (card, status) => {
+    if (!(card instanceof HTMLElement)) return;
+    const previous = card.dataset.status || "";
+    history.push({ card, previous });
+    card.dataset.status = status;
+    const input = list.querySelector(`input[value="${card.dataset.personId}"]`);
+    if (input instanceof HTMLInputElement) input.checked = status === "present";
+    render();
+    try {
+      await persistAttendanceMark(form, card.dataset.personId, status);
+    } catch (error) {
+      history.pop();
+      card.dataset.status = previous;
+      if (input instanceof HTMLInputElement) input.checked = previous === "present";
+      render();
+      showToast(error.message || "Не удалось сохранить отметку", "error");
+    }
+  };
+
+  form.querySelectorAll("[data-attendance-mode]").forEach((button) => {
+    button.addEventListener("click", () => setMode(button.getAttribute("data-attendance-mode") || "deck"));
+  });
+  form.querySelector("[data-attendance-decide='absent']")?.addEventListener("click", () => {
+    const card = currentCard();
+    if (card) applyDecision(card, "absent");
+  });
+  form.querySelector("[data-attendance-decide='present']")?.addEventListener("click", () => {
+    const card = currentCard();
+    if (card) applyDecision(card, "present");
+  });
+  form.querySelector("[data-attendance-undo]")?.addEventListener("click", () => {
+    const last = history.pop();
+    if (!last) return;
+    last.card.dataset.status = last.previous;
+    const input = list.querySelector(`input[value="${last.card.dataset.personId}"]`);
+    if (input instanceof HTMLInputElement) input.checked = last.previous === "present";
+    render();
+    persistAttendanceMark(form, last.card.dataset.personId, last.previous || "unmarked").catch((error) => {
+      showToast(error.message || "Не удалось отменить отметку", "error");
+    });
+  });
+
+  list.addEventListener("change", (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== "checkbox") return;
+    const card = cards.find((item) => item.dataset.personId === input.value);
+    if (card) card.dataset.status = input.checked ? "present" : "absent";
+    render();
+  });
+
+  let drag = null;
+  deck.addEventListener("pointerdown", (event) => {
+    const card = event.target.closest("[data-attendance-card]");
+    if (!(card instanceof HTMLElement) || card.classList.contains("is-behind") || card.classList.contains("is-gone")) return;
+    drag = { card, startX: event.clientX, dx: 0, pointerId: event.pointerId };
+    card.setPointerCapture?.(event.pointerId);
+  });
+  deck.addEventListener("pointermove", (event) => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.dx = event.clientX - drag.startX;
+    const rotate = drag.dx / 18;
+    drag.card.style.transform = `translateX(${drag.dx}px) rotate(${rotate}deg)`;
+    const stampPresent = drag.card.querySelector(".attendance-card__stamp--present");
+    const stampAbsent = drag.card.querySelector(".attendance-card__stamp--absent");
+    if (stampPresent) stampPresent.style.opacity = String(Math.min(1, Math.max(0, drag.dx / 80)));
+    if (stampAbsent) stampAbsent.style.opacity = String(Math.min(1, Math.max(0, -drag.dx / 80)));
+  });
+  const endDrag = (event) => {
+    if (!drag || (event.pointerId && drag.pointerId !== event.pointerId)) return;
+    const decision = attendanceSwipeDecision(drag.dx);
+    const card = drag.card;
+    drag = null;
+    if (!decision) {
+      card.style.transform = "";
+      render();
+      return;
+    }
+    applyDecision(card, decision);
+  };
+  deck.addEventListener("pointerup", endDrag);
+  deck.addEventListener("pointercancel", endDrag);
+
+  form.addEventListener("keydown", (event) => {
+    if (!form.classList.contains("is-deck-mode")) return;
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      const card = currentCard();
+      if (card) applyDecision(card, "present");
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      const card = currentCard();
+      if (card) applyDecision(card, "absent");
+    }
+  });
+  form.tabIndex = 0;
+
+  form.addEventListener("attendance:refresh", () => {
+    syncAttendanceDeckFromList();
+    render();
+  });
+
+  setMode(storedMode);
+  render();
+}
 

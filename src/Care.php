@@ -362,6 +362,76 @@ function meeting_save_attendance_for_user(
 }
 
 /**
+ * Upsert one person's attendance without rewriting the rest of the meeting.
+ *
+ * @return array{meeting_id: int, person_id: int, status: string}
+ */
+function meeting_mark_person_attendance_for_user(array $user, int $meetingId, int $personId, string $status): array
+{
+    if (!can_mark_attendance($user)) {
+        throw new RuntimeException('Недостаточно прав для отметки посещаемости');
+    }
+    $status = strtolower(trim($status));
+    if (!in_array($status, ['present', 'absent', 'unmarked'], true)) {
+        throw new InvalidArgumentException('Статус посещения должен быть present, absent или unmarked');
+    }
+    $meeting = scoped_meeting($user, $meetingId);
+    if (!$meeting) {
+        throw new InvalidArgumentException('Встреча не найдена или недоступна');
+    }
+    $person = scoped_person($user, $personId);
+    if (!$person) {
+        throw new InvalidArgumentException('Карточка не найдена или недоступна');
+    }
+
+    $groupId = (int) $meeting['group_id'];
+    $membershipParams = person_group_memberships_ready()
+        ? [$personId, $groupId, $groupId]
+        : [$personId, $groupId];
+    $inGroup = fetch_one(
+        'SELECT p.id FROM people p WHERE p.id = ? AND p.deleted_at IS NULL AND ' . people_in_group_sql('p') . ' LIMIT 1',
+        $membershipParams
+    );
+    if (!$inGroup) {
+        throw new InvalidArgumentException('Человек не состоит в группе этой встречи');
+    }
+
+    if ($status === 'unmarked') {
+        db()->prepare('DELETE FROM attendance WHERE meeting_id = ? AND person_id = ?')->execute([$meetingId, $personId]);
+    } else {
+        db()->prepare(
+            'INSERT INTO attendance (meeting_id, person_id, status) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE status = VALUES(status)'
+        )->execute([$meetingId, $personId, $status]);
+    }
+
+    audit('meeting_attendance_mark', 'meeting', $meetingId, [
+        'person_id' => $personId,
+        'status' => $status,
+    ]);
+
+    return [
+        'meeting_id' => $meetingId,
+        'person_id' => $personId,
+        'status' => $status,
+    ];
+}
+
+/**
+ * Map a swipe direction to an attendance status.
+ */
+function attendance_swipe_status_from_direction(string $direction): ?string
+{
+    $direction = strtolower(trim($direction));
+    return match ($direction) {
+        'right', 'present' => 'present',
+        'left', 'absent' => 'absent',
+        'undo', 'unmarked', 'clear' => 'unmarked',
+        default => null,
+    };
+}
+
+/**
  * Strip encrypted/sensitive fields before exposing a person row to MCP/AI clients.
  *
  * @param array<string, mixed> $person
