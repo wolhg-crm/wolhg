@@ -31,6 +31,7 @@ SQL;
         $test->assertTrue(in_array('043_users_email_unique_per_church.sql', $files, true));
         $test->assertTrue(in_array('044_users_login_unique_per_church.sql', $files, true));
         $test->assertTrue(in_array('045_social_identity_per_church.sql', $files, true));
+        $test->assertTrue(in_array('047_person_care_followup_pause.sql', $files, true));
         $sorted = $files;
         sort($sorted, SORT_STRING);
         $test->assertSame($sorted, $files);
@@ -53,6 +54,11 @@ SQL;
         $test->assertTrue(isset($map['043_users_email_unique_per_church.sql']));
         $test->assertSame('index', $map['043_users_email_unique_per_church.sql']['type']);
         $test->assertSame('uniq_users_email_church', $map['043_users_email_unique_per_church.sql']['index']);
+
+        $test->assertTrue(isset($map['047_person_care_followup_pause.sql']));
+        $test->assertSame('column', $map['047_person_care_followup_pause.sql']['type']);
+        $test->assertSame('people', $map['047_person_care_followup_pause.sql']['table']);
+        $test->assertSame('care_followup_paused_until', $map['047_person_care_followup_pause.sql']['column']);
     },
 
     'effect probes use exact filenames not shared 030 prefix' => function (TestCase $test): void {

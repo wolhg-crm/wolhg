@@ -45,6 +45,11 @@ function schema_required_objects(): array
             'migration' => 'database/migrations/020_person_group_memberships.sql',
         ],
         [
+            'table' => 'people',
+            'columns' => ['care_followup_paused', 'care_followup_paused_until'],
+            'migration' => 'database/migrations/047_person_care_followup_pause.sql',
+        ],
+        [
             'table' => 'user_api_keys',
             'columns' => ['user_id', 'token_hash', 'scopes', 'token_prefix'],
             'migration' => 'database/migrations/021_mcp_api_keys.sql',

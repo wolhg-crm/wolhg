@@ -338,6 +338,8 @@ function person_change_field_label(string $field): string
         'sensitive_notes_encrypted' => 'Особые заметки',
         'spiritual_stage_id' => 'Духовная воронка',
         'retention_until' => 'Хранение до',
+        'care_followup_paused' => 'Пауза сопровождения',
+        'care_followup_paused_until' => 'Пауза до',
         default => $field,
     };
 }
@@ -347,7 +349,7 @@ function format_person_change_value(string $field, ?string $value, array $stageN
     if ($field === 'sensitive_notes_encrypted') {
         return $value !== null && $value !== '' ? '[обновлено]' : '—';
     }
-    if ($field === 'is_potential_leader') {
+    if ($field === 'is_potential_leader' || $field === 'care_followup_paused') {
         return ((string) $value === '1') ? 'да' : 'нет';
     }
     if ($field === 'spiritual_stage_id') {
@@ -1283,5 +1285,5 @@ function handle_feature_post(string $path, string $method, array $user): void
         ajax_redirect('/import', 'Импортировано строк: ' . $imported);
     }
     if ($path === '/deletion-request') { verify_csrf(); require_action($user, 'delete_people'); $person = scoped_person($user, (int) $_POST['person_id']); if (!$person) ajax_redirect('/privacy', 'Карточка не найдена или недоступна'); db()->prepare('INSERT INTO data_deletion_requests (person_id, requested_by, reason, confirmation_token) VALUES (?, ?, ?, ?)')->execute([(int) $person['id'], $user['id'], trim((string) $_POST['reason']), bin2hex(random_bytes(16))]); audit('deletion_request', 'person', (int) $person['id']); ajax_redirect('/privacy', 'Запрос создан'); }
-    if ($path === '/deletion-complete') { verify_csrf(); require_action($user, 'delete_people'); $request = scoped_deletion_request($user, (int) $_POST['id']); if ($request) { db()->prepare('UPDATE people SET full_name = CONCAT("Удаленная карточка #", id), phone = NULL, telegram = NULL, birth_date = NULL, address = NULL, marital_status = NULL, notes = NULL, sensitive_notes_encrypted = NULL, deleted_at = NOW() WHERE id = ?')->execute([(int) $request['person_id']]); db()->prepare('UPDATE data_deletion_requests SET status = "completed", completed_at = NOW() WHERE id = ?')->execute([(int) $request['id']]); audit('deletion_complete', 'person', (int) $request['person_id']); } ajax_redirect('/privacy', 'Персональные данные удалены'); }
+    if ($path === '/deletion-complete') { verify_csrf(); require_action($user, 'delete_people'); $request = scoped_deletion_request($user, (int) $_POST['id']); if ($request) { db()->prepare('UPDATE people SET full_name = CONCAT("Удаленная карточка #", id), phone = NULL, telegram = NULL, birth_date = NULL, address = NULL, marital_status = NULL, notes = NULL, sensitive_notes_encrypted = NULL, care_followup_paused = 0, care_followup_paused_until = NULL, deleted_at = NOW() WHERE id = ?')->execute([(int) $request['person_id']]); db()->prepare('UPDATE data_deletion_requests SET status = "completed", completed_at = NOW() WHERE id = ?')->execute([(int) $request['id']]); audit('deletion_complete', 'person', (int) $request['person_id']); } ajax_redirect('/privacy', 'Персональные данные удалены'); }
 }

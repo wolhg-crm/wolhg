@@ -164,6 +164,8 @@ CREATE TABLE people (
   latitude DECIMAL(10,7) NULL,
   longitude DECIMAL(10,7) NULL,
   retention_until DATE NULL,
+  care_followup_paused TINYINT(1) NOT NULL DEFAULT 0,
+  care_followup_paused_until DATE NULL,
   deleted_at TIMESTAMP NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX (group_id),

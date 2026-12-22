@@ -144,6 +144,11 @@ function migrate_effect_probe_map(): array
             'table' => 'home_groups',
             'column' => 'is_church_service',
         ],
+        '047_person_care_followup_pause.sql' => [
+            'type' => 'column',
+            'table' => 'people',
+            'column' => 'care_followup_paused_until',
+        ],
     ];
 }
 
@@ -391,6 +396,28 @@ function migrate_apply_church_service_and_attendance_taker(PDO $pdo): void
 }
 
 /**
+ * Idempotent: pause flags for long-term pastoral accompaniment.
+ */
+function migrate_apply_person_care_followup_pause(PDO $pdo): void
+{
+    if (!migrate_column_exists($pdo, 'people', 'care_followup_paused')) {
+        $pdo->exec(
+            'ALTER TABLE people
+             ADD COLUMN care_followup_paused TINYINT(1) NOT NULL DEFAULT 0 AFTER retention_until'
+        );
+    }
+    if (!migrate_column_exists($pdo, 'people', 'care_followup_paused_until')) {
+        $after = migrate_column_exists($pdo, 'people', 'care_followup_paused')
+            ? ' AFTER care_followup_paused'
+            : '';
+        $pdo->exec(
+            'ALTER TABLE people
+             ADD COLUMN care_followup_paused_until DATE NULL' . $after
+        );
+    }
+}
+
+/**
  * Execute migration SQL statements without requiring a fresh schema_migrations row.
  * Used for self-heal when a version was recorded but the effect is missing.
  */
@@ -407,6 +434,7 @@ function migrate_exec_file(PDO $pdo, string $version): void
         '044_users_login_unique_per_church.sql' => 'migrate_apply_users_login_unique_per_church',
         '045_social_identity_per_church.sql' => 'migrate_apply_social_identity_per_church',
         '046_church_service_and_attendance_taker.sql' => 'migrate_apply_church_service_and_attendance_taker',
+        '047_person_care_followup_pause.sql' => 'migrate_apply_person_care_followup_pause',
     ];
     if (isset($special[$version])) {
         try {
