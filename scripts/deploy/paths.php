@@ -100,19 +100,21 @@ function deploy_path_matches_glob(string $basename, string $glob): bool
 function deploy_is_user_upload_content(string $path): bool
 {
     $path = deploy_normalize_path($path);
-    if (!str_starts_with($path, 'public/uploads/')) {
-        return false;
-    }
-
-    // Keep directory guards from the repo; never overwrite/delete user media.
     $allowed = [
         'public/uploads/knowledge/.gitkeep',
         'public/uploads/knowledge/.htaccess',
         'public/uploads/church/.gitkeep',
         'public/uploads/church/.htaccess',
+        'storage/.htaccess',
+        'storage/person-photos/.gitkeep',
+        'storage/person-photos/.htaccess',
     ];
+    if (in_array($path, $allowed, true)) {
+        return false;
+    }
 
-    return !in_array($path, $allowed, true);
+    return str_starts_with($path, 'public/uploads/')
+        || str_starts_with($path, 'storage/person-photos/');
 }
 
 function deploy_is_deployable_path(string $path): bool

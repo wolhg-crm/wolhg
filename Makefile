@@ -39,6 +39,7 @@ lint:
 	php -l src/Account.php
 	php -l src/Bots.php
 	php -l src/Care.php
+	php -l src/PersonPhoto.php
 	php -l src/McpApiKeys.php
 	php -l src/McpTools.php
 	php -l src/Mcp.php
@@ -65,6 +66,7 @@ test: lint
 	node tests/js/crm-tenant-api-path-verify.mjs
 	node tests/js/districts-map-verify.mjs
 	node tests/js/preza-deck-verify.mjs
+	node tests/js/attendance-swipe-verify.mjs
 
 deploy-dry-run:
 	DEPLOY_DRY_RUN=1 php scripts/deploy/ftp-deploy.php

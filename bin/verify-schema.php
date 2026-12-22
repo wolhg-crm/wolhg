@@ -46,8 +46,8 @@ function schema_required_objects(): array
         ],
         [
             'table' => 'people',
-            'columns' => ['care_followup_paused', 'care_followup_paused_until'],
-            'migration' => 'database/migrations/047_person_care_followup_pause.sql',
+            'columns' => ['care_followup_paused', 'care_followup_paused_until', 'photo_path'],
+            'migration' => 'database/migrations/047_person_care_followup_pause.sql, 048_person_photo.sql',
         ],
         [
             'table' => 'user_api_keys',

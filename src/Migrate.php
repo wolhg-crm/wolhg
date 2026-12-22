@@ -149,6 +149,11 @@ function migrate_effect_probe_map(): array
             'table' => 'people',
             'column' => 'care_followup_paused_until',
         ],
+        '048_person_photo.sql' => [
+            'type' => 'column',
+            'table' => 'people',
+            'column' => 'photo_path',
+        ],
     ];
 }
 
@@ -417,6 +422,16 @@ function migrate_apply_person_care_followup_pause(PDO $pdo): void
     }
 }
 
+function migrate_apply_person_photo(PDO $pdo): void
+{
+    if (!migrate_column_exists($pdo, 'people', 'photo_path')) {
+        $pdo->exec(
+            'ALTER TABLE people
+             ADD COLUMN photo_path VARCHAR(255) NULL AFTER telegram'
+        );
+    }
+}
+
 /**
  * Execute migration SQL statements without requiring a fresh schema_migrations row.
  * Used for self-heal when a version was recorded but the effect is missing.
@@ -435,6 +450,7 @@ function migrate_exec_file(PDO $pdo, string $version): void
         '045_social_identity_per_church.sql' => 'migrate_apply_social_identity_per_church',
         '046_church_service_and_attendance_taker.sql' => 'migrate_apply_church_service_and_attendance_taker',
         '047_person_care_followup_pause.sql' => 'migrate_apply_person_care_followup_pause',
+        '048_person_photo.sql' => 'migrate_apply_person_photo',
     ];
     if (isset($special[$version])) {
         try {
